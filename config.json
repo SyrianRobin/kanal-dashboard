@@ -35,6 +35,24 @@
    "handle": "@player.aladdin",
    "url": "https://www.tiktok.com/@player.aladdin",
    "notes": ""
+  },
+  {
+   "id": "player-aladdin2-yt",
+   "name": "Player Aladdin 2",
+   "brand": "In This World (DE)",
+   "platform": "youtube",
+   "handle": "UCr8SthM2gFPy5O783CGzqXw",
+   "url": "https://www.youtube.com/channel/UCr8SthM2gFPy5O783CGzqXw",
+   "notes": "Zweiter Kanal (@PlayerAladdin-y3c)"
+  },
+  {
+   "id": "player-aladdin2-tt",
+   "name": "Player Aladdin 2",
+   "brand": "In This World (DE)",
+   "platform": "tiktok",
+   "handle": "@player.aladdin1",
+   "url": "https://www.tiktok.com/@player.aladdin1",
+   "notes": "Zweiter Kanal"
   }
  ]
 }
