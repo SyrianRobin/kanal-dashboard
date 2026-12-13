@@ -333,7 +333,8 @@ def encrypt(obj):
 def write_all():
     fetched = json.load(open(FETCHED, encoding="utf-8"))
     os.makedirs(DATA_DIR, exist_ok=True)
-    name = fetched["at"][:13] + ".enc"   # ein Schnappschuss pro Stunde (spätere ersetzen frühere)
+    # ein Schnappschuss pro Stunde (spätere ersetzen frühere); KANAL_SUFFIX=-pc -> vom PC geholt, wird nie gelöscht
+    name = fetched["at"][:13] + os.environ.get("KANAL_SUFFIX", "") + ".enc"
     with open(os.path.join(DATA_DIR, name), "w", encoding="utf-8") as f:
         json.dump(encrypt(fetched), f)
     idx = json.load(open(INDEX, encoding="utf-8")) if os.path.exists(INDEX) else {"files": []}
@@ -344,7 +345,7 @@ def write_all():
     last_of_day = {}
     for x in files:
         last_of_day[x["at"][:10]] = x["f"]
-    keep = [x for x in files if x["f"] in ("base.enc",) or x["at"][:13] >= cutoff or last_of_day[x["at"][:10]] == x["f"]]
+    keep = [x for x in files if x["f"] in ("base.enc",) or x["f"].endswith("-pc.enc") or x["at"][:13] >= cutoff or last_of_day[x["at"][:10]] == x["f"]]
     for x in files:
         if x not in keep and os.path.exists(os.path.join(DATA_DIR, x["f"])):
             os.remove(os.path.join(DATA_DIR, x["f"]))
