@@ -157,7 +157,7 @@ def youtube_nokey(acc):
         listed = youtube_uploads(cid)
         known = {v["id"] for v in videos}
         extra = [e for e in listed if e["id"] not in known]
-        with ThreadPoolExecutor(4) as ex:
+        with ThreadPoolExecutor(2) as ex:
             for v in ex.map(youtube_video_page, extra):
                 if v:
                     videos.append(v)
@@ -187,14 +187,18 @@ def youtube_uploads(cid):
 def youtube_video_page(e):
     """Aufrufe, Likes, Datum, Länge von der Videoseite (ohne API-Schlüssel)."""
     vid = e["id"]
-    try:
-        h = get(f"https://www.youtube.com/watch?v={vid}", tries=2)
-    except Exception:  # noqa: BLE001
-        h = ""
+    h = ""
+    for url in (f"https://www.youtube.com/watch?v={vid}", f"https://www.youtube.com/shorts/{vid}",
+                f"https://www.youtube.com/watch?v={vid}"):
+        try:
+            h = get(url, tries=2)
+        except Exception:  # noqa: BLE001
+            h = ""
+        if '"viewCount":"' in h:
+            break
+        time.sleep(2)
     f = lambda p: (re.search(p, h) or [None, None])[1]  # noqa: E731
-    views = f(r'"viewCount":"(\d+)"') or e.get("views")
-    if views is None:
-        return None
+    views = f(r'"viewCount":"(\d+)"') or e.get("views") or 0  # 0 = diesmal nicht geladen; die Website behält die letzte echte Zahl
     dur = int(f(r'"lengthSeconds":"(\d+)"') or e.get("duration") or 0)
     pub = f(r'"publishDate":"([^"]+)"') or f(r'"uploadDate":"([^"]+)"') or ""
     if pub:
