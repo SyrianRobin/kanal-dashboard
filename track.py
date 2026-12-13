@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -127,7 +128,7 @@ def parse_count(txt):
 
 
 def youtube_nokey(acc):
-    """Ohne API-Schlüssel: Abos von der Kanalseite, Videos (die neuesten 15) aus dem RSS-Feed."""
+    """Ohne API-Schlüssel: Abos von der Kanalseite, neueste 15 aus dem RSS-Feed, den Rest über die Upload-Playlist."""
     src = acc.get("handle") or acc.get("url") or ""
     cid = re.search(r"UC[\w-]{22}", src)
     page = get(acc.get("url") or ("https://www.youtube.com/" + src))
@@ -149,13 +150,62 @@ def youtube_nokey(acc):
             "url": f"https://www.youtube.com/watch?v={vid}" if "/shorts/" not in e else f"https://www.youtube.com/shorts/{vid}",
             "views": int(f(r'<media:statistics views="(\d+)"', "0")), "likes": int(f(r'<media:starRating count="(\d+)"', "0")),
             "comments": 0})
+    # Alle Uploads (der RSS-Feed hat nur die neuesten 15): Upload-Playlist über yt-dlp,
+    # fehlende Zahlen von der einzelnen Videoseite.
+    complete = False
+    try:
+        listed = youtube_uploads(cid)
+        known = {v["id"] for v in videos}
+        extra = [e for e in listed if e["id"] not in known]
+        with ThreadPoolExecutor(4) as ex:
+            for v in ex.map(youtube_video_page, extra):
+                if v:
+                    videos.append(v)
+        complete = len(videos) >= len(listed)
+    except Exception as e:  # noqa: BLE001
+        print(f"     Upload-Liste {cid}: {e}")
     if not videos and not subs:
         raise RuntimeError("YouTube hat nichts geliefert")
     stats = {}
     if subs:
         stats["followers"] = parse_count(subs.group(1))
-    return {"stats": stats, "videos": videos, "complete": False, "partial": True,
-            "warning": "" if subs else "Abos nicht geladen"}
+    elif "subscriber" not in page:
+        stats["followers"] = 0  # neuer Kanal: YouTube zeigt bei 0 Abos gar keine Zahl
+    return {"stats": stats, "videos": videos, "complete": complete, "partial": True,
+            "warning": "" if "followers" in stats else "Abos nicht geladen"}
+
+
+def youtube_uploads(cid):
+    """Alle Videos + Shorts des Kanals (IDs, Titel) aus der Upload-Playlist."""
+    import yt_dlp  # noqa: PLC0415
+    with yt_dlp.YoutubeDL({"extract_flat": True, "quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
+        info = ydl.extract_info(f"https://www.youtube.com/playlist?list=UU{cid[2:]}", download=False)
+    return [{"id": e["id"], "title": e.get("title") or "", "duration": int(e.get("duration") or 0),
+             "views": e.get("view_count")} for e in (info.get("entries") or []) if e and e.get("id")]
+
+
+def youtube_video_page(e):
+    """Aufrufe, Likes, Datum, Länge von der Videoseite (ohne API-Schlüssel)."""
+    vid = e["id"]
+    try:
+        h = get(f"https://www.youtube.com/watch?v={vid}", tries=2)
+    except Exception:  # noqa: BLE001
+        h = ""
+    f = lambda p: (re.search(p, h) or [None, None])[1]  # noqa: E731
+    views = f(r'"viewCount":"(\d+)"') or e.get("views")
+    if views is None:
+        return None
+    dur = int(f(r'"lengthSeconds":"(\d+)"') or e.get("duration") or 0)
+    pub = f(r'"publishDate":"([^"]+)"') or f(r'"uploadDate":"([^"]+)"') or ""
+    if pub:
+        try:
+            pub = datetime.fromisoformat(pub).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        except ValueError:
+            pass
+    return {"id": vid, "title": e.get("title") or "", "published": pub,
+            "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg", "duration": dur,
+            "url": f"https://www.youtube.com/shorts/{vid}" if 0 < dur <= 180 else f"https://www.youtube.com/watch?v={vid}",
+            "views": int(views), "likes": int(f(r'"likeCount":"?(\d+)') or 0), "comments": 0}
 
 
 def fetch_youtube(acc):
